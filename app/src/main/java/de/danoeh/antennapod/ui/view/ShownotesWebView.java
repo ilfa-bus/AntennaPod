@@ -70,6 +70,8 @@ public class ShownotesWebView extends WebView implements View.OnLongClickListene
         getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         getSettings().setUseWideViewPort(false);
         getSettings().setLoadWithOverviewMode(true);
+        getSettings().setLoadsImagesAutomatically(false);
+getSettings().setBlockNetworkImage(true);
         setOnLongClickListener(this);
 
         setWebViewClient(new WebViewClient() {
