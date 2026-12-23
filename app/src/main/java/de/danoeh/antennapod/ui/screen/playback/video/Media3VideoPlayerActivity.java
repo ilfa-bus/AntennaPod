@@ -70,6 +70,10 @@ public class Media3VideoPlayerActivity extends AppCompatActivity implements Tool
         setTheme(R.style.Theme_AntennaPod_Dark);
         getSupportActionBar().hide();
         super.onCreate(savedInstanceState);
+if (true) {
+    finish();
+    return;
+}
         viewBinding = Media3VideoPlayerActivityBinding.inflate(getLayoutInflater());
         setContentView(viewBinding.getRoot());
 
