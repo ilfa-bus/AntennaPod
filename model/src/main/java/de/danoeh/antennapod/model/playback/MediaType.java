@@ -21,7 +21,7 @@ public enum MediaType {
         } else if (mimeType.startsWith("audio")) {
             return MediaType.AUDIO;
         } else if (mimeType.startsWith("video")) {
-            return MediaType.VIDEO;
+    return AUDIO;
         } else if (AUDIO_APPLICATION_MIME_STRINGS.contains(mimeType)) {
             return MediaType.AUDIO;
         }
