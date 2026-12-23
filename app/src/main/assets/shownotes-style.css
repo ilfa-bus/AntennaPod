@@ -24,3 +24,6 @@ p#apNoShownotes {
     text-align: center;
     -webkit-text-size-adjust: none;
 }
+img, picture, svg, video, iframe {
+    display: none !important;
+}
