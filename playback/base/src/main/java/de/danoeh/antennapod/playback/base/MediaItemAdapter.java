@@ -2,35 +2,25 @@ package de.danoeh.antennapod.playback.base;
 
 import android.content.ContentResolver;
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
 import de.danoeh.antennapod.net.common.HttpCredentialEncoder;
-import android.util.Log;
 import androidx.annotation.DrawableRes;
 import androidx.annotation.Nullable;
 import androidx.annotation.RawRes;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
-import com.bumptech.glide.Glide;
 import com.google.common.collect.ImmutableList;
-import de.danoeh.antennapod.model.feed.Chapter;
-import de.danoeh.antennapod.model.feed.EmbeddedChapterImage;
 import de.danoeh.antennapod.model.feed.Feed;
 import de.danoeh.antennapod.model.feed.FeedItem;
 import de.danoeh.antennapod.model.feed.FeedMedia;
 import de.danoeh.antennapod.model.feed.FeedPreferences;
 import de.danoeh.antennapod.system.utils.ThreadUtils;
-import de.danoeh.antennapod.ui.episodes.ImageResourceUtils;
 
-import java.io.ByteArrayOutputStream;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 public class MediaItemAdapter {
-    private static final String TAG = "MediaItemAdapter";
-    private static final long CHAPTER_ARTWORK_TIMEOUT_MS = 2000;
     public static final String MEDIA_ID_FEED_PREFIX = "FeedId:";
     public static final String MEDIA_ID_CONFIRM_STREAMING = "confirm_streaming";
     public static final String KEY_STREAM_URL = "stream_url";
@@ -64,21 +54,6 @@ public class MediaItemAdapter {
         metadataBuilder.setMediaType(MediaMetadata.MEDIA_TYPE_PODCAST_EPISODE);
         metadataBuilder.setSubtitle(playable.getFeedTitle());
         metadataBuilder.setArtist(playable.getFeedTitle());
-        if (!forBrowse) {
-            int iconSize = (int) (128 * context.getResources().getDisplayMetrics().density);
-            Bitmap bitmap = loadArtworkBitmap(context, playable, iconSize);
-            if (bitmap != null) {
-                ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 80, bos);
-                // media3 prefers artworkData over artworkUri for local playback.
-                // Chromecast ignores artworkData and needs artworkUri.
-                metadataBuilder.setArtworkData(bos.toByteArray(), MediaMetadata.PICTURE_TYPE_FRONT_COVER);
-            }
-        }
-        String artworkLocation = ImageResourceUtils.getEpisodeListImageLocation(playable);
-        if (artworkLocation != null && artworkLocation.startsWith("http")) {
-            metadataBuilder.setArtworkUri(Uri.parse(artworkLocation));
-        }
         Bundle extras = new Bundle();
         extras.putString(KEY_STREAM_URL, playable.getStreamUrl());
         metadataBuilder.setExtras(extras);
@@ -112,107 +87,18 @@ public class MediaItemAdapter {
     public static MediaItem withChapterArtwork(Context context, MediaItem item,
                                                FeedMedia playable, int chapterIndex) {
         ThreadUtils.assertNotMainThread();
-        int iconSize = (int) (128 * context.getResources().getDisplayMetrics().density);
-        Bitmap bitmap = loadChapterArtworkBitmap(context, playable, chapterIndex, iconSize);
-        if (bitmap == null) {
-            bitmap = loadArtworkBitmap(context, playable, iconSize);
-        }
-        String artworkLocation = ImageResourceUtils.getEpisodeListImageLocation(playable);
-        Uri artworkUri = artworkLocation != null && artworkLocation.startsWith("http")
-                ? Uri.parse(artworkLocation) : null;
         Bundle extras = item.mediaMetadata.extras != null ? new Bundle(item.mediaMetadata.extras) : new Bundle();
-        if (artworkUri != null) {
-            extras.putString(KEY_ARTWORK_URL, artworkUri.toString());
-        } else {
-            extras.remove(KEY_ARTWORK_URL);
-        }
+        extras.remove(KEY_ARTWORK_URL);
         MediaMetadata.Builder metadataBuilder = item.mediaMetadata.buildUpon()
                 .setArtworkData(null, null)
-                .setArtworkUri(artworkUri)
+                .setArtworkUri(null)
                 .setExtras(extras);
-        if (bitmap != null) {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 80, bos);
-            metadataBuilder.setArtworkData(bos.toByteArray(), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-                    .setArtworkUri(null);
-        }
         return item.buildUpon().setMediaMetadata(metadataBuilder.build()).build();
-    }
-
-    private static Bitmap loadChapterArtworkBitmap(Context context, FeedMedia playable,
-                                                   int chapterIndex, int iconSize) {
-        List<Chapter> chapters = playable.getChapters();
-        if (chapters == null || chapterIndex < 0 || chapterIndex >= chapters.size()
-                || TextUtils.isEmpty(chapters.get(chapterIndex).getImageUrl())) {
-            return null;
-        }
-        try {
-            return Glide.with(context)
-                    .asBitmap()
-                    .load(EmbeddedChapterImage.getModelFor(playable, chapterIndex))
-                    .submit(iconSize, iconSize)
-                    .get(CHAPTER_ARTWORK_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-        } catch (Exception exception) {
-            Log.e(TAG, "Skipping to load chapter artwork bitmap: " + exception.getMessage());
-            return null;
-        }
-    }
-
-    private static Bitmap loadArtworkBitmap(Context context, FeedMedia playable, int iconSize) {
-        try {
-            String imageLocation = ImageResourceUtils.getEpisodeListImageLocation(playable);
-            return Glide.with(context)
-                    .asBitmap()
-                    .onlyRetrieveFromCache(imageLocation != null && imageLocation.startsWith("http"))
-                    .load(imageLocation)
-                    .submit(iconSize, iconSize)
-                    .get(500, TimeUnit.MILLISECONDS);
-        } catch (Exception tr1) {
-            // fall through to try feed image
-        }
-        if (playable.getItem() == null || playable.getItem().getFeed() == null) {
-            return null;
-        }
-        String fallback = playable.getItem().getFeed().getImageUrl();
-        if (fallback == null) {
-            return null;
-        }
-        try {
-            return Glide.with(context)
-                    .asBitmap()
-                    .onlyRetrieveFromCache(fallback.startsWith("http"))
-                    .load(fallback)
-                    .submit(iconSize, iconSize)
-                    .get(500, TimeUnit.MILLISECONDS);
-        } catch (Exception tr2) {
-            Log.e(TAG, "Skipping to load artwork bitmap: " + tr2.getMessage());
-        }
-        return null;
     }
 
     public static MediaItem fromFeed(Context context, Feed feed) {
         MediaMetadata.Builder metadataBuilder = new MediaMetadata.Builder();
         metadataBuilder.setTitle(feed.getTitle());
-
-        Bitmap bitmap = null;
-        try {
-            int iconSize = (int) (128 * context.getResources().getDisplayMetrics().density);
-            bitmap = Glide.with(context)
-                    .asBitmap()
-                    .onlyRetrieveFromCache(true)
-                    .load(feed.getImageUrl())
-                    .submit(iconSize, iconSize)
-                    .get(500, TimeUnit.MILLISECONDS);
-        } catch (Exception exception) {
-            Log.e(TAG, "Skipping to load artwork bitmap:" + exception.getMessage());
-        }
-        if (bitmap != null) {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, bos);
-            metadataBuilder.setArtworkData(bos.toByteArray(), MediaMetadata.PICTURE_TYPE_FRONT_COVER);
-        } else if (feed.getImageUrl() != null && feed.getImageUrl().startsWith("http")) {
-            metadataBuilder.setArtworkUri(Uri.parse(feed.getImageUrl()));
-        }
         metadataBuilder.setSubtitle(feed.getAuthor());
         metadataBuilder.setIsBrowsable(true);
         metadataBuilder.setIsPlayable(false);

@@ -1,7 +1,9 @@
 package de.danoeh.antennapod.playback.service;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.media.audiofx.LoudnessEnhancer;
+import android.net.Uri;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -14,8 +16,10 @@ import androidx.media3.common.C;
 import androidx.media3.common.DeviceInfo;
 import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.util.BitmapLoader;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.common.util.Util;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -262,6 +266,18 @@ public class Media3PlaybackService extends MediaLibraryService {
             }
 
             @Override
+            @NonNull
+            public MediaMetadata getMediaMetadata() {
+                return stripArtwork(super.getMediaMetadata());
+            }
+
+            @Override
+            @NonNull
+            public MediaMetadata getPlaylistMetadata() {
+                return stripArtwork(super.getPlaylistMetadata());
+            }
+
+            @Override
             public void seekTo(long positionMs) {
                 super.seekTo(positionMs);
                 EventBus.getDefault().post(
@@ -270,8 +286,33 @@ public class Media3PlaybackService extends MediaLibraryService {
             }
         };
         player.addListener(playerListener);
+        BitmapLoader blockedBitmapLoader = new BitmapLoader() {
+            @Override
+            public boolean supportsMimeType(@NonNull String mimeType) {
+                return false;
+            }
+
+            @Override
+            @NonNull
+            public ListenableFuture<Bitmap> decodeBitmap(@NonNull byte[] data) {
+                return Futures.immediateFailedFuture(new UnsupportedOperationException("Artwork disabled"));
+            }
+
+            @Override
+            @NonNull
+            public ListenableFuture<Bitmap> loadBitmap(@NonNull Uri uri) {
+                return Futures.immediateFailedFuture(new UnsupportedOperationException("Artwork disabled"));
+            }
+
+            @Nullable
+            @Override
+            public ListenableFuture<Bitmap> loadBitmapFromMetadata(@NonNull MediaMetadata metadata) {
+                return null;
+            }
+        };
         mediaSession = new MediaLibraryService.MediaLibrarySession.Builder(this, player, sessionCallback)
                 .setSessionActivity(new MainActivityStarter(this).withOpenPlayer().getPendingIntent())
+                .setBitmapLoader(blockedBitmapLoader)
                 .build();
         if (isCasting()) {
             keepServiceRunningWhileCasting();
@@ -616,34 +657,18 @@ public class Media3PlaybackService extends MediaLibraryService {
         }
     }
 
+    private static MediaMetadata stripArtwork(@NonNull MediaMetadata metadata) {
+        if (metadata.artworkData != null || metadata.artworkUri != null) {
+            return metadata.buildUpon()
+                    .setArtworkData(null, null)
+                    .setArtworkUri(null)
+                    .build();
+        }
+        return metadata;
+    }
+
     private void updateChapterArtwork() {
-        if (currentPlayable == null
-                || player == null
-                || player.getCurrentMediaItem() == null
-                || !String.valueOf(currentPlayable.getId()).equals(player.getCurrentMediaItem().mediaId)
-                || isCasting()) {
-            return;
-        }
-        int chapterIndex = UserPreferences.getUseEpisodeCoverSetting()
-                ? Chapter.getAfterPosition(currentPlayable.getChapters(), (int) player.getCurrentPosition()) : -1;
-        if (chapterIndex == lastChapterArtworkIndex) {
-            return;
-        }
-        lastChapterArtworkIndex = chapterIndex;
-        MediaItem currentItem = player.getCurrentMediaItem();
-        FeedMedia playable = currentPlayable;
-        if (chapterArtworkDisposable != null) {
-            chapterArtworkDisposable.dispose();
-        }
-        chapterArtworkDisposable = Single
-                .fromCallable(() -> MediaItemAdapter.withChapterArtwork(this, currentItem, playable, chapterIndex))
-                .subscribeOn(Schedulers.io())
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(updatedItem -> {
-                    if (!isCasting()) {
-                        player.replaceMediaItem(player.getCurrentMediaItemIndex(), updatedItem);
-                    }
-                }, error -> Log.e(TAG, "Failed to update chapter artwork", error));
+        // Artwork is disabled in audio/text-only mode.
     }
 
     @OptIn(markerClass = UnstableApi.class)
